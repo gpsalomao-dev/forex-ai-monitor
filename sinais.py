@@ -3,8 +3,7 @@ from bisect import bisect_right
 from datetime import datetime, timedelta, timezone
 from statistics import mean
 
-PARES = ["USD/BRL", "EUR/USD", "GBP/USD", "USD/JPY",
-         "USD/CHF", "AUD/USD", "USD/CAD", "NZD/USD"]
+PARES = ["USD/BRL"]
 
 def segredo(nome, padrao):
     achado = re.search(padrao, os.environ.get(nome, ""))
@@ -97,7 +96,7 @@ linhas, soma_a, soma_t, ativos = [], 0, 0, 0
 for par in PARES:
     nome = ("⭐ " if par == "USD/BRL" else "") + par
     velas = []
-    for v in sorted(dados.get(par, {}).get("values", []), key=lambda x: x["datetime"]):
+    for v in sorted(dados.get(par, dados).get("values", []), key=lambda x: x["datetime"]):
         hora = datetime.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc)
         t = int(hora.timestamp())
         if t + 300 <= agora:

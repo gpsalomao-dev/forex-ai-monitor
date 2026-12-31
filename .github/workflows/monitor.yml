@@ -4,22 +4,13 @@ on:
   workflow_dispatch:
 
 jobs:
-  teste:
+  monitor:
     runs-on: ubuntu-latest
     steps:
-      - name: Enviar mensagem de teste
+      - uses: actions/checkout@v5
+      - name: Buscar cotacoes e enviar
         env:
-          TOKEN_SALVO: ${{ secrets.TELEGRAM_TOKEN }}
-          ID_SALVO: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: |
-          TOKEN=$(printf '%s' "$TOKEN_SALVO" | grep -oE '[0-9]{6,}:[A-Za-z0-9_-]{30,}' | head -n1 || true)
-          CHAT_ID=$(printf '%s' "$ID_SALVO" | grep -oE -- '-?[0-9]{5,}' | head -n1 || true)
-          if [ -z "$TOKEN" ]; then echo "ERRO: o TELEGRAM_TOKEN salvo nao e um token completo."; exit 1; fi
-          if [ -z "$CHAT_ID" ]; then echo "ERRO: o TELEGRAM_CHAT_ID salvo nao tem um numero."; exit 1; fi
-          echo "::add-mask::$TOKEN"
-          API="https://api.telegram.org/bot$TOKEN"
-          if ! curl -sS "$API/getMe" | grep -q '"ok":true'; then echo "ERRO: o Telegram recusou o token."; exit 1; fi
-          RESPOSTA=$(curl -sS "$API/sendMessage" \
-            --data-urlencode "chat_id=$CHAT_ID" \
-            --data-urlencode "text=✅ FOREX AI MONITOR conectado. Teste do sistema, sem dados de mercado.")
-          echo "$RESPOSTA" | grep -q '"ok":true' && echo "Mensagem enviada!" || { echo "ERRO: $RESPOSTA"; exit 1; }
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TWELVEDATA_KEY: ${{ secrets.TWELVEDATA_KEY }}
+        run: python3 monitor.py

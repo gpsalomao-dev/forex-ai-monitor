@@ -18,7 +18,7 @@ CHAVE = segredo("TWELVEDATA_KEY", r"[A-Za-z0-9]{20,}")
 
 def baixar(url, dados=None):
     try:
-        with urllib.request.urlopen(url, dados, timeout=90) as r:
+        with urllib.request.urlopen(url, dados, timeout=180) as r:
             return json.load(r)
     except urllib.error.HTTPError as e:
         return json.load(e)
@@ -87,7 +87,7 @@ def analisar(velas):
     return sinal(len(velas) - 1), forca[-1], acertos, total
 
 consulta = urllib.parse.urlencode({"symbol": ",".join(PARES), "interval": "5min",
-                                   "outputsize": 5000, "timezone": "UTC", "apikey": CHAVE})
+                                   "outputsize": 2000, "timezone": "UTC", "apikey": CHAVE})
 dados = baixar("https://api.twelvedata.com/time_series?" + consulta)
 if dados.get("status") == "error":
     sys.exit("ERRO Twelve Data: " + dados.get("message", "desconhecido"))

@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Forex AI Monitor</title>
+<style>
+:root{color-scheme:dark;--bg:#07131c;--card:#0e202c;--line:#1d3647;--txt:#e8f1f5;--dim:#8aa4b5;--up:#3ddc97;--down:#ff6b6b;--gold:#f4c35a}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:640px;padding:16px;background:var(--bg);color:var(--txt);font:15px/1.45 -apple-system,sans-serif;font-variant-numeric:tabular-nums}
+h1{font-size:17px;margin:0 0 12px}h2{font-size:15px;margin:22px 0 8px}
+select,button,input{font:inherit;color:var(--txt);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:10px}
+.row{display:flex;gap:8px}.row>*{flex:1;min-width:0}
+#preco{font-size:52px;font-weight:700;letter-spacing:-1px;margin-top:14px}
+#sinal{font-size:22px;font-weight:700}.up{color:var(--up)}.down{color:var(--down)}.dim{color:var(--dim)}
+button.on{border-color:var(--gold);color:var(--gold)}
+svg{width:100%;height:220px;background:var(--card);border-radius:10px;margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:7px 3px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--dim);font-weight:500}
+</style>
+</head>
+<body>
+<h1>Forex AI Monitor</h1>
+<div class="row"><select id="par"></select><button id="atualizar">Atualizar</button></div>
+<div id="chaveBox" hidden>
+<p>Cole sua chave da Twelve Data. Ela fica só neste celular.</p>
+<div class="row"><input id="chave" type="password" placeholder="Chave"><button id="salvar">Salvar chave</button></div>
+</div>
+<div id="preco">–</div>
+<div id="sinal"></div>
+<div id="estado" class="dim">Carregando…</div>
+<h2>Gráfico</h2>
+<div class="row" id="tempos"></div>
+<svg id="grafico" viewBox="0 0 320 220" preserveAspectRatio="none"></svg>
+<div id="legenda" class="dim"></div>
+<h2>Indicadores</h2>
+<table id="tabela"></table>
+<h2>Histórico de sinais</h2>
+<div class="dim">Recalculado com preços passados. Resultado após 10 minutos.</div>
+<table id="historico"></table>
+<h2>Estado do robô</h2>
+<div id="robo" class="dim">Consultando…</div>
+<p class="dim">Dados reais da Twelve Data, horário de Brasília. Somente estudo, não é recomendação. O painel não faz operações.</p>
+<button id="apagar">Apagar chave deste celular</button>
+
+<script>
+const $=id=>document.getElementById(id);
+const PARES=["USD/BRL","EUR/USD","GBP/USD","USD/JPY","USD/CHF","AUD/USD","USD/CAD","NZD/USD"];
+const TF={"5m":300,"15m":900,"1h":3600,"4h":14400};
+let tempo="5m",velas=[];
+const ler=()=>{try{return localStorage.getItem("td")}catch(e){return window.td}};
+const gravar=v=>{window.td=v;try{v?localStorage.setItem("td",v):localStorage.removeItem("td")}catch(e){}};
+const media=a=>a.reduce((s,x)=>s+x,0)/a.length;
+const casas=()=>$("par").value==="USD/JPY"?3:$("par").value==="USD/BRL"?4:5;
+const fmt=x=>x==null?"–":x.toFixed(casas());
+const hora=t=>new Date(t*1000).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo",day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"});
+
+function ema(v,n){const s=Array(v.length).fill(null);if(v.length<n)return s;let e=media(v.slice(0,n));s[n-1]=e;for(let i=n;i<v.length;i++){e+=(v[i]-e)*2/(n+1);s[i]=e}return s}
+function rsi(c,n=14){const s=Array(c.length).fill(null);let g=0,p=0;for(let i=1;i<c.length;i++){const d=c[i]-c[i-1],a=Math.max(d,0),b=Math.max(-d,0);if(i<=n){g+=a/n;p+=b/n}else{g=(g*(n-1)+a)/n;p=(p*(n-1)+b)/n}if(i>=n)s[i]=p?100-100/(1+g/p):g?100:50}return s}
+function macdHist(c){const a=ema(c,12),b=ema(c,26),l=c.slice(25).map((_,i)=>a[i+25]-b[i+25]),s=ema(l,9);return c.map((_,i)=>i<33?null:l[i-25]-s[i-25])}
+function agrupar(seg){const agora=Date.now()/1000,m=new Map();for(const v of velas){const ini=v.t-v.t%seg;if(ini+seg>agora)continue;const b=m.get(ini);if(b){b.h=Math.max(b.h,v.h);b.l=Math.min(b.l,v.l);b.c=v.c}else m.set(ini,{...v,t:ini})}return [...m.values()]}
+function direcao(seg){const b=agrupar(seg),c=b.map(x=>x.c),r=ema(c,9),l=ema(c,21);return momento=>{let i=b.length-1;while(i>=0&&b[i].t+seg>momento)i--;return i<0||l[i]==null?0:r[i]>l[i]?1:-1}}
+
+function indicadores(seg){
+ const b=agrupar(seg),c=b.map(x=>x.c),n=c.length;if(n<50)return null;
+ const e9=ema(c,9)[n-1],e21=ema(c,21)[n-1],e50=ema(c,50)[n-1];
+ const u=c.slice(-20),m=media(u),d=Math.sqrt(media(u.map(x=>(x-m)**2)));
+ const tr=b.slice(1).map((x,i)=>Math.max(x.h-x.l,Math.abs(x.h-b[i].c),Math.abs(x.l-b[i].c)));
+ const raz=media(tr.slice(-14))/(media(tr.slice(-100))||1);
+ return{e50,tend:e9>e21&&e21>e50?"Alta":e9<e21&&e21<e50?"Baixa":"Lateral",rsi:rsi(c)[n-1].toFixed(0),
+  macd:macdHist(c)[n-1]>0?"+":"−",bb:c[n-1]>m+2*d?"Acima":c[n-1]<m-2*d?"Abaixo":"Dentro",vol:raz>1.5?"Alta":raz<.7?"Baixa":"Normal"}
+}
+function niveis(preco){const b=agrupar(3600);let s=null,r=null;for(let i=3;i<b.length-3;i++){const t=b.slice(i-3,i+4),x=b[i];if(x.l===Math.min(...t.map(y=>y.l))&&x.l<preco&&(s===null||x.l>s))s=x.l;if(x.h===Math.max(...t.map(y=>y.h))&&x.h>preco&&(r===null||x.h<r))r=x.h}return[s,r]}
+
+function grafico(){
+ [...$("tempos").children].forEach(x=>x.className=x.textContent===tempo?"on":"");
+ const b=agrupar(TF[tempo]),c=b.map(x=>x.c);if(c.length<30){$("grafico").innerHTML="";$("legenda").textContent="Dados insuficientes neste período.";return}
+ const N=Math.min(80,c.length),series=[c,ema(c,9),ema(c,21)].map(s=>s.slice(-N)),[s,r]=niveis(c[c.length-1]);
+ const todos=series.flat().filter(x=>x!=null),min=Math.min(...todos),max=Math.max(...todos),y=v=>210-(v-min)/(max-min||1)*200;
+ let svg=series.map((a,i)=>`<polyline fill="none" vector-effect="non-scaling-stroke" stroke="${["#e8f1f5","#3ddc97","#f4c35a"][i]}" stroke-width="${i?1:2}" points="${a.map((v,j)=>v==null?"":`${j*320/(N-1)},${y(v)}`).join(" ")}"/>`).join("");
+ for(const [v,cor] of [[s,"#3ddc97"],[r,"#ff6b6b"]])if(v!=null&&v>=min&&v<=max)svg+=`<line x1="0" x2="320" y1="${y(v)}" y2="${y(v)}" stroke="${cor}" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`;
+ $("grafico").innerHTML=svg;
+ const ind=indicadores(TF[tempo]);
+ $("legenda").textContent=`Branco: preço. Verde: EMA 9. Dourado: EMA 21. EMA 50: ${fmt(ind&&ind.e50)}. Suporte: ${fmt(s)}. Resistência: ${fmt(r)}.`;
+}
+
+function desenhar(){
+ const f=agrupar(300),c=f.map(x=>x.c),n=c.length;if(n<600){$("estado").textContent="Poucos dados para este par.";return}
+ const ult=velas[velas.length-1],parado=Date.now()/1000-(f[n-1].t+300)>1200;
+ const e9=ema(c,9),e21=ema(c,21),forca=rsi(c),h=macdHist(c),d15=direcao(900),d60=direcao(3600);
+ const sinal=i=>{const t=f[i].t+300,a=d15(t),b=d60(t);if(e9[i]>e21[i]&&h[i]>0&&forca[i]>=50&&forca[i]<=70&&a===1&&b===1)return 1;if(e9[i]<e21[i]&&h[i]<0&&forca[i]>=30&&forca[i]<=50&&a===-1&&b===-1)return -1;return 0};
+ $("preco").textContent=fmt(ult.c);
+ const s=sinal(n-1);
+ $("sinal").textContent=parado?"Mercado parado":s>0?"🟢 Comprar":s<0?"🔴 Vender":"⚪ Esperar";
+ $("sinal").className=parado?"dim":s>0?"up":s<0?"down":"";
+ $("estado").textContent=`Última cotação: ${hora(ult.t)}`;
+ grafico();
+ $("tabela").innerHTML="<tr><th></th><th>Tendência</th><th>RSI</th><th>MACD</th><th>Bollinger</th><th>Volatil.</th></tr>"+Object.entries(TF).map(([nome,seg])=>{const i=indicadores(seg);return i?`<tr><th>${nome}</th><td class="${i.tend==="Alta"?"up":i.tend==="Baixa"?"down":""}">${i.tend}</td><td>${i.rsi}</td><td>${i.macd}</td><td>${i.bb}</td><td>${i.vol}</td></tr>`:`<tr><th>${nome}</th><td colspan="5">Dados insuficientes</td></tr>`}).join("");
+ const preco=new Map(f.map(x=>[x.t,x.c])),lista=[];let ac=0,tot=0;
+ for(let i=300;i<n;i++){if((f[i].t+300)%600)continue;const l=sinal(i);if(!l)continue;const depois=preco.get(f[i].t+600),dif=depois==null?0:depois-c[i];if(dif){tot++;if((dif>0)===(l>0))ac++}lista.push([f[i].t+300,l,c[i],dif?((dif>0)===(l>0)?"✅ Acertou":"❌ Errou"):"Sem resultado"])}
+ $("historico").innerHTML=`<tr><th colspan="4">Acerto: ${tot?(100*ac/tot).toFixed(1)+"% de "+tot+" sinais. Perto de 50% é cara ou coroa.":"sem sinais"}</th></tr>`+lista.slice(-10).reverse().map(([t,l,p,res])=>`<tr><td>${hora(t)}</td><td class="${l>0?"up":"down"}">${l>0?"Comprar":"Vender"}</td><td>${fmt(p)}</td><td>${res}</td></tr>`).join("");
+}
+
+async function carregar(){
+ const chave=ler();$("chaveBox").hidden=!!chave;
+ if(!chave){$("estado").textContent="Salve a chave para ver as cotações.";return}
+ const par=$("par").value;$("estado").textContent="Carregando…";
+ try{
+  const d=await(await fetch(`https://api.twelvedata.com/time_series?symbol=${encodeURIComponent(par)}&interval=5min&outputsize=2000&timezone=UTC&apikey=${encodeURIComponent(chave)}`)).json();
+  if(par!==$("par").value)return;
+  if(!d.values)throw Error(d.message||"sem dados");
+  velas=d.values.map(v=>({t:Date.parse(v.datetime.replace(" ","T")+"Z")/1000,h:+v.high,l:+v.low,c:+v.close})).sort((a,b)=>a.t-b.t);
+  desenhar();
+ }catch(e){
+  velas=[];$("preco").textContent="–";$("sinal").textContent="";$("grafico").innerHTML=$("tabela").innerHTML=$("historico").innerHTML=$("legenda").textContent="";
+  $("estado").textContent="Não carregou: "+e.message+". Confira a chave ou espere 1 minuto.";$("chaveBox").hidden=false;
+ }
+}
+async function robo(){
+ try{
+  const r=(await(await fetch("https://api.github.com/repos/gpsalomao-dev/forex-ai-monitor/actions/workflows/monitor.yml/runs?per_page=1")).json()).workflow_runs[0];
+  const st=r.status!=="completed"?"rodando agora":r.conclusion==="success"?"funcionou":"deu erro";
+  $("robo").textContent=`Última execução: ${hora(Date.parse(r.created_at)/1000)}, ${st}.`;
+ }catch(e){$("robo").textContent="Não foi possível consultar o robô agora."}
+}
+$("par").innerHTML=PARES.map(p=>`<option>${p}</option>`).join("");
+for(const nome in TF){const b=document.createElement("button");b.textContent=nome;b.onclick=()=>{tempo=nome;if(velas.length)grafico()};$("tempos").append(b)}
+$("par").onchange=carregar;
+$("atualizar").onclick=()=>{carregar();robo()};
+$("salvar").onclick=()=>{const v=$("chave").value.trim();if(v){gravar(v);$("chave").value="";carregar()}};
+$("apagar").onclick=()=>{gravar("");location.reload()};
+carregar();robo();
+setInterval(()=>{if(!document.hidden){carregar();robo()}},300000);
+</script>
+</body>
+</html>
